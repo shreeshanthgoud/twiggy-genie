@@ -106,7 +106,7 @@ function chunk<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
-async function seed() {
+export async function seedDatabase(options: { quiet?: boolean } = {}): Promise<Record<string, number>> {
   const { restaurantsData, dishesData } = loadDataset();
 
   await db.transaction(async (tx) => {
@@ -216,9 +216,11 @@ async function seed() {
     counts[name] = row?.value ?? 0;
   }
 
-  console.log("Seed complete. Row counts:");
-  for (const [name, value] of Object.entries(counts)) {
-    console.log(`  ${name.padEnd(16)} ${String(value).padStart(6)}`);
+  if (!options.quiet) {
+    console.log("Seed complete. Row counts:");
+    for (const [name, value] of Object.entries(counts)) {
+      console.log(`  ${name.padEnd(16)} ${String(value).padStart(6)}`);
+    }
   }
 
   if (counts.restaurants !== 120) {
@@ -232,17 +234,26 @@ async function seed() {
       `Expected ${expectedAllergenRows} dish_allergens after seed, got ${counts.dish_allergens}`,
     );
   }
+
+  return counts;
 }
 
 function sqlExcluded(column: string) {
   return sql.raw(`excluded.${column}`);
 }
 
-seed()
-  .catch((error) => {
-    console.error("Seed failed:", error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await closeDb();
-  });
+const isMainModule =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]).toLowerCase() ===
+    path.resolve(fileURLToPath(import.meta.url)).toLowerCase();
+
+if (isMainModule) {
+  seedDatabase()
+    .catch((error) => {
+      console.error("Seed failed:", error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await closeDb();
+    });
+}

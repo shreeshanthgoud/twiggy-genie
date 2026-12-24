@@ -1,24 +1,9 @@
-import { fileURLToPath } from "node:url";
-import path from "node:path";
-import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
-import { migrate as migratePostgres } from "drizzle-orm/postgres-js/migrator";
-import { closeDb, db, getDbBundle } from "./client";
-
-const migrationsFolder = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../drizzle",
-);
+import { applyMigrations, DEFAULT_MIGRATIONS_FOLDER } from "./migrator";
+import { closeDb, dbDriver } from "./client";
 
 async function main() {
-  const { driver } = getDbBundle();
-  if (driver === "postgres") {
-    await migratePostgres(db as unknown as Parameters<typeof migratePostgres>[0], {
-      migrationsFolder,
-    });
-  } else {
-    await migratePglite(db, { migrationsFolder });
-  }
-  console.log(`Migrations applied using ${driver} (${migrationsFolder})`);
+  await applyMigrations();
+  console.log(`Migrations applied using ${dbDriver} (${DEFAULT_MIGRATIONS_FOLDER})`);
 }
 
 main()
