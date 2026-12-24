@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+
+# local database (PGlite)
+.data/
+
+# env files
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# build / test output
+dist/
+coverage/
+*.tsbuildinfo
+
+# vercel
+.vercel
+
+# logs
+*.log
+npm-debug.log*
+
+# os
+.DS_Store
+Thumbs.db
