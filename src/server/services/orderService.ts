@@ -63,6 +63,7 @@ export type OrderRestaurantSummary = {
   city: string;
   cuisine: string;
   isOpen: boolean;
+  rating: number;
   lat: number;
   lng: number;
 };
@@ -161,6 +162,7 @@ function toRestaurantSummary(restaurant: {
   city: string;
   cuisine: string;
   isOpen: boolean;
+  rating: number;
   lat: number;
   lng: number;
 }): OrderRestaurantSummary {
@@ -170,6 +172,7 @@ function toRestaurantSummary(restaurant: {
     city: restaurant.city,
     cuisine: restaurant.cuisine,
     isOpen: restaurant.isOpen,
+    rating: restaurant.rating,
     lat: restaurant.lat,
     lng: restaurant.lng,
   };
