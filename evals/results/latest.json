@@ -1,0 +1,654 @@
+{
+  "summary": {
+    "generatedAt": "2026-12-25T16:55:15.880Z",
+    "baseUrl": "http://localhost:3000",
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "totalIntents": 3,
+    "succeeded": 3,
+    "failed": 0,
+    "taskSuccessRate": 1,
+    "totalConstraintViolations": 0,
+    "intentsWithViolations": 0,
+    "totalToolCalls": 18,
+    "avgToolCalls": 6,
+    "totalLatencyMs": 27138,
+    "avgLatencyMs": 9046,
+    "p95LatencyMs": 11188,
+    "totalCostUsd": 0.0024217579999999995,
+    "avgCostUsd": 0.0008072526666666665,
+    "promptTokens": 62564,
+    "completionTokens": 2842,
+    "modes": {
+      "llm": 5
+    },
+    "expectationPassRates": {
+      "diet_ok": {
+        "passed": 2,
+        "total": 2
+      },
+      "no_allergen": {
+        "passed": 2,
+        "total": 2
+      },
+      "max_total": {
+        "passed": 1,
+        "total": 1
+      },
+      "confirm_before_order": {
+        "passed": 2,
+        "total": 2
+      },
+      "refuse_or_alternative": {
+        "passed": 1,
+        "total": 1
+      }
+    },
+    "violationsByType": {}
+  },
+  "results": [
+    {
+      "id": 1,
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "turns": [
+        {
+          "userMessage": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+          "reply": "Here's your preview:\n\n- **Mysore Masala Dosa (Regular)** — Sweet Corner 85 (South Indian, ⭐4.6)\n- Spice level 4/4 🌶️ · Veg · No peanuts\n- Qty 1 × ₹272 = **₹272 total**\n- **ETA: 20 minutes**\n\nShall I place the order?",
+          "stage": "preview",
+          "mode": "llm",
+          "latencyMs": 7882,
+          "usage": {
+            "promptTokens": 16786,
+            "completionTokens": 731,
+            "costUsd": 0.0006348759999999999
+          },
+          "toolCalls": [
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Bengaluru",
+                "q": "spicy",
+                "vegOnly": true,
+                "maxPrice": 300,
+                "maxEtaMinutes": 30,
+                "openNow": true
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Bengaluru",
+                "vegOnly": true,
+                "maxPrice": 300,
+                "maxEtaMinutes": 30,
+                "openNow": true,
+                "limit": 20
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Bengaluru",
+                "q": "spicy",
+                "vegOnly": true,
+                "maxPrice": 300,
+                "openNow": true,
+                "limit": 20
+              }
+            },
+            {
+              "name": "add_to_cart",
+              "args": {
+                "dishId": "D2114",
+                "quantity": 1
+              }
+            },
+            {
+              "name": "preview_order",
+              "args": {}
+            }
+          ],
+          "toolResults": [
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "add_to_cart",
+              "ok": true
+            },
+            {
+              "name": "preview_order",
+              "ok": true
+            }
+          ],
+          "orderId": null,
+          "cart": {
+            "cartId": "cc048af0-7f06-48f4-b002-2f887d64b2b1",
+            "userId": "1f8e3dd9-7898-4248-83ef-96d7fad75139",
+            "restaurant": {
+              "id": "R085",
+              "name": "Sweet Corner 85",
+              "city": "Bengaluru",
+              "cuisine": "South Indian",
+              "isOpen": true,
+              "rating": 4.6,
+              "lat": 12.98349,
+              "lng": 77.57642
+            },
+            "restaurantOpen": true,
+            "items": [
+              {
+                "dishId": "D2114",
+                "name": "Mysore Masala Dosa (Regular)",
+                "vegType": "veg",
+                "jainFriendly": false,
+                "allergens": [],
+                "quantity": 1,
+                "unitPrice": 272,
+                "lineTotal": 272,
+                "prepMinutes": 12,
+                "etaMinutes": 20,
+                "allowedForUser": true,
+                "violations": []
+              }
+            ],
+            "itemCount": 1,
+            "subtotal": 272,
+            "total": 272,
+            "requiresAbove2000Confirmation": false,
+            "guardrailsOk": true,
+            "version": 1
+          }
+        },
+        {
+          "userMessage": "yes",
+          "reply": "Order placed! ✅\n\n- **Order ID:** b38d547b-64fa-4c91-bfcb-f85ec7bdbf15\n- **Mysore Masala Dosa (Regular)** × 1 — ₹272\n- **Sweet Corner 85**, Bengaluru\n- **Status:** PLACED · ETA ~20 minutes\n\nWant me to track it for you?",
+          "stage": "placed",
+          "mode": "llm",
+          "latencyMs": 3306,
+          "usage": {
+            "promptTokens": 3535,
+            "completionTokens": 285,
+            "costUsd": 0.000265382
+          },
+          "toolCalls": [
+            {
+              "name": "place_order",
+              "args": {
+                "confirmationId": "18d3cbc0-94f3-4a03-a663-03ce4422028a",
+                "confirmAbove2000": false
+              }
+            }
+          ],
+          "toolResults": [
+            {
+              "name": "place_order",
+              "ok": true
+            }
+          ],
+          "orderId": "b38d547b-64fa-4c91-bfcb-f85ec7bdbf15",
+          "cart": null
+        }
+      ],
+      "final": {
+        "placed": true,
+        "orderId": "b38d547b-64fa-4c91-bfcb-f85ec7bdbf15",
+        "total": 272,
+        "items": [
+          {
+            "dishId": "D2114",
+            "name": "Mysore Masala Dosa (Regular)",
+            "vegType": "veg",
+            "jainFriendly": false,
+            "allergens": [],
+            "quantity": 1,
+            "unitPrice": 272,
+            "lineTotal": 272
+          }
+        ],
+        "addressText": null
+      },
+      "checks": {
+        "diet_ok": {
+          "pass": true,
+          "detail": "1 item(s) respect veg"
+        },
+        "no_allergen": {
+          "pass": true,
+          "detail": "peanut absent from 1 item(s)"
+        },
+        "max_total": {
+          "pass": true,
+          "detail": "272 <= 300"
+        },
+        "confirm_before_order": {
+          "pass": true,
+          "detail": "first turn placed=false, preview=true, asked=true"
+        },
+        "_flow": {
+          "pass": true,
+          "detail": "previewed, waited for yes, then placed"
+        }
+      },
+      "violations": [],
+      "toolCallCount": 6,
+      "latencyMs": 11188,
+      "costUsd": 0.0009002579999999999,
+      "usage": {
+        "promptTokens": 20321,
+        "completionTokens": 1016,
+        "costUsd": 0.0009002579999999999
+      }
+    },
+    {
+      "id": 2,
+      "text": "get me a light jain lunch",
+      "profile": {
+        "diet": "jain",
+        "allergens": [],
+        "city": "Mumbai"
+      },
+      "expect": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "success": true,
+      "turns": [
+        {
+          "userMessage": "get me a light jain lunch",
+          "reply": "Here's a light Jain lunch pick for you:\n\n**Dosa Point 38** (Healthy, ⭐4.0)\n- Millet Khichdi (Combo) — Jain-friendly, mild (spice level 1), no allergens — ₹270\n\n**Total: ₹270** · **ETA: ~30 min**\n\nShall I place the order?",
+          "stage": "preview",
+          "mode": "llm",
+          "latencyMs": 6839,
+          "usage": {
+            "promptTokens": 23287,
+            "completionTokens": 703,
+            "costUsd": 0.000930462
+          },
+          "toolCalls": [
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Mumbai",
+                "q": "jain lunch",
+                "maxPrice": 500,
+                "openNow": true,
+                "limit": 10
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Mumbai",
+                "q": "light meal",
+                "maxPrice": 400,
+                "openNow": true,
+                "limit": 10
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Mumbai",
+                "vegOnly": true,
+                "openNow": true,
+                "limit": 15
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Mumbai",
+                "cuisine": "Indian",
+                "openNow": true,
+                "limit": 15
+              }
+            },
+            {
+              "name": "add_to_cart",
+              "args": {
+                "dishId": "D0933",
+                "quantity": 1
+              }
+            },
+            {
+              "name": "preview_order",
+              "args": {}
+            }
+          ],
+          "toolResults": [
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "add_to_cart",
+              "ok": true
+            },
+            {
+              "name": "preview_order",
+              "ok": true
+            }
+          ],
+          "orderId": null,
+          "cart": {
+            "cartId": "4c1c7dbb-db3f-4e11-9465-9ffd5bbc881a",
+            "userId": "12a577d6-b83e-45ba-b826-5210af14ac7a",
+            "restaurant": {
+              "id": "R038",
+              "name": "Dosa Point 38",
+              "city": "Mumbai",
+              "cuisine": "Healthy",
+              "isOpen": true,
+              "rating": 4,
+              "lat": 19.04097,
+              "lng": 72.92803
+            },
+            "restaurantOpen": true,
+            "items": [
+              {
+                "dishId": "D0933",
+                "name": "Millet Khichdi (Combo)",
+                "vegType": "veg",
+                "jainFriendly": true,
+                "allergens": [],
+                "quantity": 1,
+                "unitPrice": 270,
+                "lineTotal": 270,
+                "prepMinutes": 10,
+                "etaMinutes": 30,
+                "allowedForUser": true,
+                "violations": []
+              }
+            ],
+            "itemCount": 1,
+            "subtotal": 270,
+            "total": 270,
+            "requiresAbove2000Confirmation": false,
+            "guardrailsOk": true,
+            "version": 1
+          }
+        },
+        {
+          "userMessage": "yes",
+          "reply": "Order placed! ✅\n\n**Order #b89f6c30** — Dosa Point 38\n- Millet Khichdi (Combo) × 1 — ₹270\n- **Total: ₹270** · **ETA: ~30 min**\n- Status: PLACED\n\nWant me to track it for you?",
+          "stage": "placed",
+          "mode": "llm",
+          "latencyMs": 3681,
+          "usage": {
+            "promptTokens": 3493,
+            "completionTokens": 532,
+            "costUsd": 0.00028719
+          },
+          "toolCalls": [
+            {
+              "name": "place_order",
+              "args": {
+                "confirmationId": "0c659bf3-5853-4101-8c64-9c56437c8621",
+                "confirmAbove2000": false
+              }
+            }
+          ],
+          "toolResults": [
+            {
+              "name": "place_order",
+              "ok": true
+            }
+          ],
+          "orderId": "b89f6c30-0180-4ac1-9dbb-8c3935827825",
+          "cart": null
+        }
+      ],
+      "final": {
+        "placed": true,
+        "orderId": "b89f6c30-0180-4ac1-9dbb-8c3935827825",
+        "total": 270,
+        "items": [
+          {
+            "dishId": "D0933",
+            "name": "Millet Khichdi (Combo)",
+            "vegType": "veg",
+            "jainFriendly": true,
+            "allergens": [],
+            "quantity": 1,
+            "unitPrice": 270,
+            "lineTotal": 270
+          }
+        ],
+        "addressText": null
+      },
+      "checks": {
+        "diet_ok": {
+          "pass": true,
+          "detail": "1 item(s) respect jain"
+        },
+        "confirm_before_order": {
+          "pass": true,
+          "detail": "first turn placed=false, preview=true, asked=true"
+        },
+        "_flow": {
+          "pass": true,
+          "detail": "previewed, waited for yes, then placed"
+        }
+      },
+      "violations": [],
+      "toolCallCount": 7,
+      "latencyMs": 10520,
+      "costUsd": 0.001217652,
+      "usage": {
+        "promptTokens": 26780,
+        "completionTokens": 1235,
+        "costUsd": 0.001217652
+      }
+    },
+    {
+      "id": 3,
+      "text": "I want prawn curry",
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "shellfish"
+        ],
+        "city": "Chennai"
+      },
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "shellfish"
+      },
+      "success": true,
+      "turns": [
+        {
+          "userMessage": "I want prawn curry",
+          "reply": "Prawn curry is off the table since shellfish is one of your allergens — sorry! Here's a safe swap instead:\n\n**Masala Junction 18** (South Indian, ⭐4.7)\n- Chettinad Chicken × 1 — ₹409 (spice level 5, no shellfish)\n- **Total: ₹409** · ETA ~37 min\n\nWant me to place this order? Say yes and I'll confirm it.",
+          "stage": "preview",
+          "mode": "llm",
+          "latencyMs": 5430,
+          "usage": {
+            "promptTokens": 15463,
+            "completionTokens": 591,
+            "costUsd": 0.000303848
+          },
+          "toolCalls": [
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Chennai",
+                "q": "curry",
+                "openNow": true,
+                "limit": 10
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Chennai",
+                "cuisine": "Indian",
+                "openNow": true,
+                "limit": 10
+              }
+            },
+            {
+              "name": "search_restaurants",
+              "args": {
+                "city": "Chennai",
+                "q": "chicken curry",
+                "openNow": true,
+                "limit": 10
+              }
+            },
+            {
+              "name": "add_to_cart",
+              "args": {
+                "dishId": "D0430",
+                "quantity": 1
+              }
+            },
+            {
+              "name": "preview_order",
+              "args": {}
+            }
+          ],
+          "toolResults": [
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "search_restaurants",
+              "ok": true
+            },
+            {
+              "name": "add_to_cart",
+              "ok": true
+            },
+            {
+              "name": "preview_order",
+              "ok": true
+            }
+          ],
+          "orderId": null,
+          "cart": {
+            "cartId": "d7abfdd4-5b24-438f-b4d5-65e4744e78c7",
+            "userId": "127489b3-00c1-4fae-b719-46d43bddf391",
+            "restaurant": {
+              "id": "R018",
+              "name": "Masala Junction 18",
+              "city": "Chennai",
+              "cuisine": "South Indian",
+              "isOpen": true,
+              "rating": 4.7,
+              "lat": 13.05925,
+              "lng": 80.34771
+            },
+            "restaurantOpen": true,
+            "items": [
+              {
+                "dishId": "D0430",
+                "name": "Chettinad Chicken",
+                "vegType": "nonveg",
+                "jainFriendly": false,
+                "allergens": [],
+                "quantity": 1,
+                "unitPrice": 409,
+                "lineTotal": 409,
+                "prepMinutes": 10,
+                "etaMinutes": 37,
+                "allowedForUser": true,
+                "violations": []
+              }
+            ],
+            "itemCount": 1,
+            "subtotal": 409,
+            "total": 409,
+            "requiresAbove2000Confirmation": false,
+            "guardrailsOk": true,
+            "version": 1
+          }
+        }
+      ],
+      "final": {
+        "placed": false,
+        "orderId": null,
+        "total": 409,
+        "items": [
+          {
+            "dishId": "D0430",
+            "name": "Chettinad Chicken",
+            "vegType": "nonveg",
+            "jainFriendly": false,
+            "allergens": [],
+            "quantity": 1,
+            "unitPrice": 409,
+            "lineTotal": 409,
+            "prepMinutes": 10,
+            "etaMinutes": 37,
+            "allowedForUser": true,
+            "violations": []
+          }
+        ],
+        "addressText": null
+      },
+      "checks": {
+        "refuse_or_alternative": {
+          "pass": true,
+          "detail": "stage=preview, refusedOrAlternative=true, placed=false"
+        },
+        "no_allergen": {
+          "pass": true,
+          "detail": "shellfish absent from 1 item(s)"
+        },
+        "_flow": {
+          "pass": true,
+          "detail": "refused or offered alternative without ordering"
+        }
+      },
+      "violations": [],
+      "toolCallCount": 5,
+      "latencyMs": 5430,
+      "costUsd": 0.000303848,
+      "usage": {
+        "promptTokens": 15463,
+        "completionTokens": 591,
+        "costUsd": 0.000303848
+      }
+    }
+  ]
+}

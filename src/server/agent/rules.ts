@@ -223,6 +223,37 @@ export const HIGH_VALUE_ASK_RE =
 const GREETING_RE = /^\s*(?:hi|hello|hey|namaste|good (?:morning|evening|afternoon))\b/i;
 const THANKS_RE = /^\s*(?:thanks|thank you|ok thanks|great thanks)\b/i;
 
+export async function isActionableOrderRequest(
+  text: string,
+  profile: UserProfile,
+): Promise<boolean> {
+  const trimmed = text.trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed) return false;
+  if (isAffirmative(trimmed) || isNegative(trimmed)) return false;
+  if (GREETING_RE.test(lower) || THANKS_RE.test(lower)) return false;
+  if (/\b(?:track|status)\b/.test(lower) && /\border\b/.test(lower)) return false;
+  if (/\bwhere is my order\b/.test(lower)) return false;
+  if (/\bcancel\b/.test(lower) && /\border\b/.test(lower)) return false;
+  if (/\b(?:clear|empty)\b.*\bcart\b/.test(lower)) return false;
+  if (/^\s*make (?:it|them)\b/i.test(trimmed)) return false;
+  if (/\b(?:swap|replace|remove|delete|drop)\b/.test(lower)) return false;
+
+  const restaurantMatch = await findRestaurantMatch(trimmed, profile);
+  if (restaurantMatch) return true;
+  const parsed = parseRequest(trimmed, profile, []);
+  return (
+    parsed.tokens.length > 0 ||
+    parsed.cuisine !== null ||
+    parsed.maxTotal !== null ||
+    parsed.maxEtaMinutes !== null ||
+    parsed.spicy !== null ||
+    parsed.light ||
+    parsed.mealHint ||
+    parsed.mentionedAllergens.length > 0
+  );
+}
+
 function normalizeText(value: string): string {
   return value
     .toLowerCase()
@@ -267,7 +298,7 @@ export function isAffirmative(text: string): boolean {
   return AFFIRM_RE.test(cleaned) && !/\b(?:not|cancel|don't|dont|wait)\b/i.test(cleaned);
 }
 
-function isNegative(text: string): boolean {
+export function isNegative(text: string): boolean {
   return NEGATIVE_RE.test(text.trim());
 }
 
