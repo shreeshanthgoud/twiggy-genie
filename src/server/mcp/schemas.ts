@@ -126,7 +126,7 @@ export const addToCartInputSchema = z.object({
   dishId: z.string().optional(),
   dish_id: z.string().optional(),
   id: z.string().optional(),
-  quantity: z.number().int().min(1).max(99).optional(),
+  quantity: z.number().int().min(0).max(99).optional(),
   replaceDishId: z.string().optional(),
   replace_dish_id: z.string().optional(),
 });

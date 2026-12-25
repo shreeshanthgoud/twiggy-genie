@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/client";
 import {
@@ -725,6 +725,65 @@ export async function trackOrder(
   }
   await advanceOrderSimulation(order);
   return loadOrderView(orderId, userId);
+}
+
+export type PendingConfirmation = {
+  id: string;
+  cartId: string;
+  cartVersion: number;
+  restaurantId: string;
+  total: number;
+  etaMinutes: number;
+  highValue: boolean;
+  expiresAt: Date;
+};
+
+export async function getPendingConfirmation(
+  userId: string,
+): Promise<PendingConfirmation | null> {
+  const [cart] = await db
+    .select()
+    .from(carts)
+    .where(and(eq(carts.userId, userId), eq(carts.status, "ACTIVE")))
+    .limit(1);
+  if (!cart) return null;
+
+  const now = new Date();
+  const [confirmation] = await db
+    .select()
+    .from(confirmations)
+    .where(
+      and(
+        eq(confirmations.userId, userId),
+        eq(confirmations.cartId, cart.id),
+        isNull(confirmations.usedAt),
+        gt(confirmations.expiresAt, now),
+      ),
+    )
+    .orderBy(desc(confirmations.createdAt))
+    .limit(1);
+  if (!confirmation) return null;
+
+  return {
+    id: confirmation.id,
+    cartId: confirmation.cartId,
+    cartVersion: confirmation.cartVersion,
+    restaurantId: confirmation.restaurantId,
+    total: confirmation.total,
+    etaMinutes: confirmation.etaMinutes,
+    highValue: confirmation.highValue,
+    expiresAt: confirmation.expiresAt,
+  };
+}
+
+export async function getLatestOrderId(userId: string): Promise<string | null> {
+  const [order] = await db
+    .select({ id: orders.id })
+    .from(orders)
+    .where(eq(orders.userId, userId))
+    .orderBy(desc(orders.placedAt))
+    .limit(1);
+  return order?.id ?? null;
 }
 
 export async function cancelOrder(

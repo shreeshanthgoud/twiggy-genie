@@ -88,7 +88,7 @@ export const dishIdSchema = z.string().regex(/^D\d{4}$/, "Invalid dish id");
 
 export const addToCartInputSchema = z.object({
   dishId: dishIdSchema,
-  quantity: z.number().int().min(1).max(99).optional().default(1),
+  quantity: z.number().int().min(0).max(99).optional().default(1),
   replaceDishId: dishIdSchema.optional(),
 });
 

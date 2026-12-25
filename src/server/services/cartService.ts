@@ -232,6 +232,9 @@ export async function addToCart(
   if (!dish) {
     throw new ServiceError("NOT_FOUND", `Dish ${parsed.dishId} not found`, 404);
   }
+  if (parsed.quantity === 0) {
+    return removeCartItem(userId, parsed.dishId);
+  }
   const restaurant = await getRestaurantById(dish.restaurantId);
   if (!restaurant) {
     throw new ServiceError(

@@ -411,9 +411,14 @@ describe("cart service", () => {
     );
     await expectServiceError(
       addToCart(userId, { dishId: "D0001", quantity: 0 }),
-      "BAD_REQUEST",
-      400,
+      "CART_ITEM_NOT_FOUND",
+      404,
     );
+    const readded = await addToCart(userId, { dishId: "D0001" });
+    expect(readded.itemCount).toBe(1);
+    const removedViaAdd = await addToCart(userId, { dishId: "D0001", quantity: 0 });
+    expect(removedViaAdd.items).toHaveLength(0);
+    expect(removedViaAdd.total).toBe(0);
   });
 
   it("enforces diet and allergen guardrails in add and update", async () => {
