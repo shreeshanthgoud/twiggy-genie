@@ -16,8 +16,6 @@ Next.js 16, React 19, TypeScript, Drizzle ORM, Postgres (Neon; PGlite locally), 
 
 Checks: `npm test`, `npm run typecheck`, `npm run build`, `npm run eval`.
 
-## Test logins
-TODO: add a working email and password for the live site, or remove this line and ask reviewers to sign up.
 
 ## Get a test token and use MCP
 ```bash
@@ -71,4 +69,3 @@ Edit this so it is accurate.
 | OpenCode with OpenRouter models | Planning, code, tests and eval script |
 | Claude | Setup help, task prompts, reviewing summaries, problem statement transcription, document drafts |
 
-My own work: TODO (what you tested, decided and changed).
