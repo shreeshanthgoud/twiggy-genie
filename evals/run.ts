@@ -744,7 +744,10 @@ async function evaluateOne(
         await send("yes");
       }
     } else if (!firstTurn.orderId) {
-      await send("yes");
+      const second = await send("yes");
+      if (!second.orderId) {
+        await send("yes");
+      }
     }
   }
 

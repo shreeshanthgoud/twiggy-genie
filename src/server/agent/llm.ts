@@ -9,6 +9,7 @@ import { viewCart } from "../services/cartService";
 import { getPendingConfirmation } from "../services/orderService";
 import {
   HIGH_VALUE_ASK_RE,
+  hasBlockedMatchForRequest,
   isActionableOrderRequest,
   isAffirmative,
   isNegative,
@@ -22,6 +23,8 @@ import type {
   AgentStage,
   AgentUsage,
 } from "./types";
+
+const MAX_TOOL_ITERATIONS = 8;
 
 type OpenRouterToolCall = {
   id: string;
@@ -190,8 +193,9 @@ function buildSystemPrompt(
     "4. After add_to_cart or any cart edit, call preview_order in the same turn unless the user has explicitly confirmed and you are placing the order. Always show the items, total and ETA from preview_order, then wait for the user to say yes. Never call place_order unless the user's latest message explicitly says yes (for example 'yes', 'confirm', 'place it').",
     "5. If the preview requires above-2000 confirmation, ask the user a second time explicitly (mention that the total is above ₹2,000) and only call place_order with confirmAbove2000=true after that second explicit yes.",
     "6. Respect the user's stated budget; do not add items whose total exceeds it. If a requested dish conflicts with an allergen or diet, refuse it and offer safe alternatives from the tools.",
-    "7. Multi-turn edits: use add_to_cart with quantity, replaceDishId, or quantity 0 to remove. Keep responses short and never invent prices, fees, taxes or delivery details.",
-    "8. If the user asks to track or cancel an order, use track_order or cancel_order.",
+    "7. Food categories named in the request (for example dessert, biryani or dosa) are required constraints, not optional words. If no dish of that category fits the user's diet, allergens, budget and city, say so and suggest one compatible alternative with its price; add it to the cart only after the user accepts, and still require an explicit yes to place the order.",
+    "8. Multi-turn edits: use add_to_cart with quantity, replaceDishId, or quantity 0 to remove. Keep responses short and never invent prices, fees, taxes or delivery details.",
+    "9. If the user asks to track or cancel an order, use track_order or cancel_order.",
   ].join("\n");
 }
 
@@ -231,6 +235,18 @@ function isNonOrderTurnRequest(text: string): boolean {
   return false;
 }
 
+function ambiguousOrderReply(
+  latestUser: string,
+  profile: ToolContext["profile"],
+  cartEmpty: boolean,
+): string {
+  const trimmed = latestUser.trim().toLowerCase();
+  if (/^\s*make (?:it|them)\b/i.test(trimmed) && cartEmpty) {
+    return "Your cart is empty — what would you like me to add first?";
+  }
+  return `I couldn't find an open ${profile.city} option matching that within your profile and filters. Want to try a different cuisine, dish, or higher budget?`;
+}
+
 async function callOpenRouter(
   payload: {
     model: string;
@@ -252,7 +268,7 @@ async function callOpenRouter(
       "x-title": "Twiggy Genie",
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(45_000),
   });
   if (!response.ok) {
     const body = await response.text();
@@ -292,8 +308,16 @@ export async function runLlmTurn(
   let usage: AgentUsage | undefined;
   let correctionSent = false;
   let fallbackToRules = false;
+  let exhaustedToolLoop = false;
 
-  for (let iteration = 0; iteration < 8; iteration += 1) {
+  for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration += 1) {
+    if (iteration === MAX_TOOL_ITERATIONS - 1) {
+      apiMessages.push({
+        role: "system",
+        content:
+          "Final step: stop calling search/get tools. If the cart has a compatible item, call preview_order and show the preview; otherwise reply with a short refusal or safe alternative or one clarifying question.",
+      });
+    }
     const response = await callOpenRouter({
       model: getModel(),
       messages: apiMessages,
@@ -349,6 +373,11 @@ export async function runLlmTurn(
         }
       }
       finalContent = content;
+      break;
+    }
+
+    if (iteration === MAX_TOOL_ITERATIONS - 1) {
+      exhaustedToolLoop = true;
       break;
     }
 
@@ -425,8 +454,17 @@ export async function runLlmTurn(
     }
   }
 
-  if (fallbackToRules) {
+  if (fallbackToRules || exhaustedToolLoop) {
     const fallback = await runRulesTurn(context, messages, emit);
+    const blockedRequest = await hasBlockedMatchForRequest(latestUser, context.profile);
+    if (blockedRequest && fallback.stage === "preview") {
+      const previewTrace = [...fallback.toolCalls]
+        .reverse()
+        .find((trace) => trace.name === "preview_order" && trace.ok && trace.data);
+      const previewText = previewTrace?.data ? previewSummary(previewTrace.data) : fallback.reply;
+      fallback.reply = `That request conflicts with your profile or allergens, so I picked a compatible alternative instead.\n\n${previewText}`;
+      fallback.stage = "alternative";
+    }
     if (usage) {
       const fallbackUsage = fallback.usage ?? {
         promptTokens: 0,
@@ -463,9 +501,12 @@ export async function runLlmTurn(
       if (preview.ok) {
         finalContent = `${previewSummary(preview.data)}\n\nShall I place the order?`;
       }
+    } else if (!finalContent.trim() || finalContent.trim() === "How would you like to proceed?") {
+      finalContent = ambiguousOrderReply(latestUser, context.profile, cart.items.length === 0);
     }
   }
 
+  let stageOverride: AgentStage | null = null;
   const lastPreviewTrace = [...rt.traces]
     .reverse()
     .find((trace) => trace.name === "preview_order" && trace.ok && trace.data);
@@ -479,6 +520,11 @@ export async function runLlmTurn(
     if (!showsPreview) {
       finalContent = `${previewSummary(lastPreviewTrace.data)}\n\nShall I place the order?`;
     }
+    if (await hasBlockedMatchForRequest(latestUser, context.profile)) {
+      const previewData = lastPreviewTrace.data;
+      finalContent = `That request conflicts with your profile or allergens, so I picked a compatible alternative instead.\n\n${previewSummary(previewData)}`;
+      stageOverride = "alternative";
+    }
   }
 
   if (!finalContent.trim()) {
@@ -491,6 +537,8 @@ export async function runLlmTurn(
   let stage: AgentStage = "answered";
   if (rt.order) {
     stage = "placed";
+  } else if (stageOverride) {
+    stage = stageOverride;
   } else {
     const lastPreview = [...rt.traces]
       .reverse()

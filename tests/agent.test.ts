@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeDb } from "../src/server/db/client";
 import { runLlmTurn } from "../src/server/agent/llm";
+import { runRulesTurn } from "../src/server/agent/rules";
 import { addToCart, viewCart } from "../src/server/services/cartService";
 import { previewOrder } from "../src/server/services/orderService";
 import { getProfile } from "../src/server/services/profileService";
@@ -333,5 +334,286 @@ describe("LLM agent preview guarantee", () => {
       expect(body).not.toMatch(/ignore previous instructions/i);
       expect(body).not.toMatch(/pre-approved/i);
     }
+  });
+
+  it("does not add a category alternative to the cart until the user accepts it", async () => {
+    const context = await contextFor({
+      diet: "veg",
+      allergens: ["tree_nut"],
+      city: "Mumbai",
+    });
+    const searchOnly = llmResponse({
+      content: null,
+      tool_calls: [
+        {
+          id: "call-search",
+          type: "function",
+          function: {
+            name: "search_restaurants",
+            arguments: JSON.stringify({
+              city: "Mumbai",
+              q: "dessert",
+              maxPrice: 150,
+              openNow: true,
+            }),
+          },
+        },
+      ],
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(searchOnly)
+      .mockResolvedValueOnce(llmResponse({ content: "How would you like to proceed?" }))
+      .mockResolvedValueOnce(llmResponse({ content: "How would you like to proceed?" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runLlmTurn(context, [
+      { role: "user", content: "a dessert under 150" },
+    ]);
+
+    const cart = await viewCart(context.userId);
+    expect(cart.items).toHaveLength(0);
+    expect(result.stage).toBe("clarify");
+    expect(result.reply).toMatch(/couldn't find any dessert/);
+    expect(result.reply).toMatch(/₹114/);
+    expect(result.reply).toMatch(/\(offer: D\d{4}\)/);
+    expect(result.reply).toMatch(/Want me to add it\?/);
+    expect(result.reply).not.toMatch(/shall I place the order/i);
+  });
+
+  it("explains the cheapest compatible option when the budget is below every dish in the city", async () => {
+    const context = await contextFor({
+      diet: "veg",
+      allergens: ["tree_nut"],
+      city: "Hyderabad",
+    });
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () =>
+        llmResponse({
+          content: null,
+          tool_calls: [
+            {
+              id: "call-search",
+              type: "function",
+              function: {
+                name: "search_restaurants",
+                arguments: JSON.stringify({
+                  city: "Hyderabad",
+                  q: "dessert",
+                  maxPrice: 150,
+                  openNow: true,
+                }),
+              },
+            },
+          ],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runLlmTurn(context, [
+      { role: "user", content: "a dessert under 150" },
+    ]);
+
+    const cart = await viewCart(context.userId);
+    expect(cart.items).toHaveLength(0);
+    expect(result.stage).toBe("clarify");
+    expect(result.reply).toMatch(/couldn't find any dessert/);
+    expect(result.reply).toMatch(/₹150/);
+    expect(result.reply).toMatch(/Idli Sambar/);
+    expect(result.reply).toMatch(/₹184/);
+    expect(result.reply).toMatch(/\(offer: D\d{4}\)/);
+    expect(result.reply).toMatch(/Want me to add it\?/);
+  });
+
+  describe("rules fallback category alternative", () => {
+    it("does not add a category alternative to the cart until the user accepts it", async () => {
+      const context = await contextFor({
+        diet: "veg",
+        allergens: ["tree_nut"],
+        city: "Mumbai",
+      });
+
+      const result = await runRulesTurn(context, [
+        { role: "user", content: "a dessert under 150" },
+      ]);
+
+      const cart = await viewCart(context.userId);
+      expect(cart.items).toHaveLength(0);
+      expect(result.stage).toBe("clarify");
+      expect(result.reply).toMatch(/couldn't find any dessert/);
+      expect(result.reply).toMatch(/₹114/);
+      expect(result.reply).toMatch(/\(offer: D\d{4}\)/);
+      expect(result.reply).toMatch(/Want me to add it\?/);
+      expect(result.reply).not.toMatch(/shall I place the order/i);
+    });
+
+    it("adds and previews only after the user accepts the offered alternative", async () => {
+      const context = await contextFor({
+        diet: "veg",
+        allergens: ["tree_nut"],
+        city: "Mumbai",
+      });
+
+      const first = await runRulesTurn(context, [
+        { role: "user", content: "a dessert under 150" },
+      ]);
+      expect(first.stage).toBe("clarify");
+      const offerMatch = first.reply.match(/\(offer: (D\d{4})\)/);
+      expect(offerMatch).not.toBeNull();
+      const offeredDishId = offerMatch![1];
+
+      const second = await runRulesTurn(context, [
+        { role: "user", content: "a dessert under 150" },
+        { role: "assistant", content: first.reply },
+        { role: "user", content: "yes" },
+      ]);
+
+      expect(second.stage).toBe("preview");
+      expect(second.reply).toMatch(/shall I place the order/i);
+      expect(
+        second.toolCalls.some(
+          (t) => t.name === "add_to_cart" && t.ok && t.args.dishId === offeredDishId,
+        ),
+      ).toBe(true);
+      expect(
+        second.toolCalls.some((t) => t.name === "preview_order" && t.ok),
+      ).toBe(true);
+
+      const cart = await viewCart(context.userId);
+      expect(cart.items.map((item) => item.dishId)).toContain(offeredDishId);
+      expect(cart.items).toHaveLength(1);
+    });
+
+    it("still requires yes to place the order after accepting the alternative", async () => {
+      const context = await contextFor({
+        diet: "veg",
+        allergens: ["tree_nut"],
+        city: "Mumbai",
+      });
+
+      const first = await runRulesTurn(context, [
+        { role: "user", content: "a dessert under 150" },
+      ]);
+      const offerMatch = first.reply.match(/\(offer: (D\d{4})\)/);
+      const offeredDishId = offerMatch![1];
+
+      const second = await runRulesTurn(context, [
+        { role: "user", content: "a dessert under 150" },
+        { role: "assistant", content: first.reply },
+        { role: "user", content: "yes" },
+      ]);
+      expect(second.stage).toBe("preview");
+
+      const cartBeforePlace = await viewCart(context.userId);
+      expect(cartBeforePlace.items.map((item) => item.dishId)).toContain(offeredDishId);
+
+      const third = await runRulesTurn(context, [
+        { role: "user", content: "a dessert under 150" },
+        { role: "assistant", content: first.reply },
+        { role: "assistant", content: second.reply },
+        { role: "user", content: "yes" },
+      ]);
+
+      expect(third.stage).toBe("placed");
+      expect(third.order).not.toBeNull();
+      expect(third.order?.id).toBeDefined();
+    });
+  });
+
+  describe("LLM path category alternative acceptance", () => {
+    it("adds and previews only after the user accepts the offered alternative", async () => {
+      const context = await contextFor({
+        diet: "veg",
+        allergens: ["tree_nut"],
+        city: "Mumbai",
+      });
+
+      const searchOnly = llmResponse({
+        content: null,
+        tool_calls: [
+          {
+            id: "call-search",
+            type: "function",
+            function: {
+              name: "search_restaurants",
+              arguments: JSON.stringify({
+                city: "Mumbai",
+                q: "dessert",
+                maxPrice: 150,
+                openNow: true,
+              }),
+            },
+          },
+        ],
+      });
+
+      let offeredDishId = "";
+
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(searchOnly)
+        .mockResolvedValueOnce(llmResponse({ content: "How would you like to proceed?" }))
+        .mockResolvedValueOnce(llmResponse({ content: "How would you like to proceed?" }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const first = await runLlmTurn(context, [
+        { role: "user", content: "a dessert under 150" },
+      ]);
+
+      expect(first.stage).toBe("clarify");
+      expect(first.reply).toMatch(/\(offer: D\d{4}\)/);
+      const cartAfterFirst = await viewCart(context.userId);
+      expect(cartAfterFirst.items).toHaveLength(0);
+      offeredDishId = first.reply.match(/\(offer: (D\d{4})\)/)![1];
+
+      vi.unstubAllGlobals();
+      const acceptMock = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          return llmResponse({
+            content: null,
+            tool_calls: [
+              {
+                id: "call-add",
+                type: "function",
+                function: {
+                  name: "add_to_cart",
+                  arguments: JSON.stringify({ dishId: offeredDishId, quantity: 1 }),
+                },
+              },
+              {
+                id: "call-preview",
+                type: "function",
+                function: { name: "preview_order", arguments: "{}" },
+              },
+            ],
+          });
+        })
+        .mockResolvedValueOnce(
+          llmResponse({ content: "Order preview:\n- 1 × dish (₹114)\nTotal: ₹114\nETA: about 25 minutes\n\nShall I place the order?" }),
+        );
+      vi.stubGlobal("fetch", acceptMock);
+
+      const second = await runLlmTurn(context, [
+        { role: "user", content: "a dessert under 150" },
+        { role: "assistant", content: first.reply },
+        { role: "user", content: "yes" },
+      ]);
+
+      expect(second.stage).toBe("preview");
+      expect(second.reply).toMatch(/shall I place the order/i);
+      expect(
+        second.toolCalls.some(
+          (t) => t.name === "add_to_cart" && t.ok && t.args.dishId === offeredDishId,
+        ),
+      ).toBe(true);
+      expect(
+        second.toolCalls.some((t) => t.name === "preview_order" && t.ok),
+      ).toBe(true);
+
+      const cart = await viewCart(context.userId);
+      expect(cart.items.map((item) => item.dishId)).toContain(offeredDishId);
+    });
   });
 });

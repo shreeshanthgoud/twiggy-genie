@@ -66,6 +66,53 @@ type ParsedRequest = {
   mentionedAllergens: string[];
   allergenTriggerTokens: string[];
   actionable: boolean;
+  categoryTokens: string[];
+};
+
+const CATEGORY_SYNONYMS: Record<string, string[]> = {
+  dessert: [
+    "dessert",
+    "desserts",
+    "sweet",
+    "sweets",
+    "mithai",
+    "gulab jamun",
+    "rasmalai",
+    "brownie",
+    "brownies",
+    "kheer",
+    "halwa",
+    "kulfi",
+    "cake",
+    "custard",
+    "chikki",
+    "payasam",
+    "ladoo",
+  ],
+  biryani: ["biryani", "biriyani"],
+  chinese: ["chinese", "hakka", "manchurian", "schezwan", "kung pao", "chilli paneer"],
+  dosa: ["dosa", "doses"],
+  idli: ["idli", "idlis", "sambar"],
+  chaat: ["chaat", "bhel", "pani puri", "dabeli", "vada pav"],
+  salad: ["salad", "salads"],
+  thali: ["thali", "thalis"],
+};
+
+const CATEGORY_CUISINES: Record<string, string[]> = {
+  dessert: ["Desserts"],
+  biryani: ["Biryani"],
+  chinese: ["Chinese"],
+};
+
+const CATEGORY_NAME_PATTERNS: Record<string, RegExp> = {
+  dessert: /gulab jamun|rasmalai|brownie|kheer|halwa|kulfi|cake|custard|chikki|payasam|ladoo/i,
+  biryani: /biryani|biriyani/i,
+  chinese: /hakka|manchurian|schezwan|kung pao|chilli paneer|fried rice/i,
+  dosa: /dosa/i,
+  idli: /idli|sambar/i,
+  chaat: /chaat|bhel|pani puri|dabeli|vada pav/i,
+  salad: /salad/i,
+  thali: /thali/i,
 };
 
 const WORD_NUMBERS: Record<string, number> = {
@@ -450,6 +497,7 @@ function parseRequest(text: string, profile: UserProfile, restaurantTokens: stri
     originalTokens.includes(token),
   );
   const tokens = originalTokens.filter((token) => !triggerTokens.includes(token));
+  const categoryTokens = detectCategoryTokens(text);
 
   const hasDietWords = /\b(?:jain|vegetarian|vegan|nonveg|allerg\w*|gluten|dairy|peanut|soy|shellfish|prawn|egg)\b/i.test(
     text,
@@ -479,7 +527,24 @@ function parseRequest(text: string, profile: UserProfile, restaurantTokens: stri
     mentionedAllergens: allergens,
     allergenTriggerTokens,
     actionable,
+    categoryTokens,
   };
+}
+
+function detectCategoryTokens(text: string): string[] {
+  const lower = text.toLowerCase();
+  const found: string[] = [];
+  for (const [category, synonyms] of Object.entries(CATEGORY_SYNONYMS)) {
+    for (const synonym of synonyms) {
+      if (synonym.includes(" ")) {
+        if (lower.includes(synonym)) found.push(category);
+      } else if (new RegExp(`\\b${synonym}\\b`, "i").test(lower)) {
+        found.push(category);
+      }
+      if (found.includes(category)) break;
+    }
+  }
+  return found;
 }
 
 async function findRestaurantMatch(
@@ -589,12 +654,40 @@ function rankCandidates(
   return filtered.map((entry) => entry.candidate);
 }
 
+type SearchOutcome = {
+  candidates: Candidate[];
+  relaxedCuisine: boolean;
+  relaxedBudget: boolean;
+  categoryMissed: boolean;
+};
+
+function categoryCuisines(categoryTokens: string[]): string[] {
+  const cuisines: string[] = [];
+  for (const category of categoryTokens) {
+    for (const cuisine of CATEGORY_CUISINES[category] ?? []) {
+      if (!cuisines.includes(cuisine)) cuisines.push(cuisine);
+    }
+  }
+  return cuisines;
+}
+
+function filterByCategory(candidates: Candidate[], categoryTokens: string[]): Candidate[] {
+  if (categoryTokens.length === 0) return candidates;
+  return candidates.filter((candidate) => {
+    const cuisineTokens = categoryCuisines(categoryTokens).map((cuisine) => cuisine.toLowerCase());
+    const cuisine = candidate.restaurant.cuisine.toLowerCase();
+    if (cuisineTokens.some((token) => cuisine.includes(token))) return true;
+    const name = candidate.dish.name.toLowerCase();
+    return categoryTokens.some((category) => CATEGORY_NAME_PATTERNS[category]?.test(name));
+  });
+}
+
 async function searchCandidates(
   rt: TurnRuntime,
   parsed: ParsedRequest,
   tokens: string[],
   options: { ignoreCuisine?: boolean; maxPriceOverride?: number } = {},
-): Promise<{ candidates: Candidate[]; relaxedCuisine: boolean }> {
+): Promise<SearchOutcome> {
   const profile = rt.context.profile;
   const city = profile.city;
   const maxTotal = parsed.maxTotal;
@@ -609,6 +702,9 @@ async function searchCandidates(
 
   const cuisineOptions: Array<string | undefined> = [];
   if (parsed.cuisine && !options.ignoreCuisine) cuisineOptions.push(parsed.cuisine);
+  for (const categoryCuisine of categoryCuisines(parsed.categoryTokens)) {
+    if (!cuisineOptions.includes(categoryCuisine)) cuisineOptions.push(categoryCuisine);
+  }
   cuisineOptions.push(undefined);
 
   const attempts: SearchFiltersInput[] = [];
@@ -634,7 +730,7 @@ async function searchCandidates(
   for (const filters of attempts) {
     const result = await rt.call("search_restaurants", filters as Record<string, unknown>);
     if (!result.ok) continue;
-    const candidates = flattenSearch(result.data);
+    const candidates = filterByCategory(flattenSearch(result.data), parsed.categoryTokens);
     if (candidates.length === 0) continue;
     const relaxedCuisine =
       parsed.cuisine !== null && filters.cuisine !== parsed.cuisine;
@@ -643,13 +739,15 @@ async function searchCandidates(
       const ranked = rankCandidates(candidates, parsed, tokens);
       const top = ranked[0];
       if (top && tokenMatchScore(top, tokens) > 0) {
-        return { candidates: ranked, relaxedCuisine };
+        return { candidates: ranked, relaxedCuisine, relaxedBudget: false, categoryMissed: false };
       }
       continue;
     }
     return {
       candidates: rankCandidates(candidates, parsed, tokens),
       relaxedCuisine,
+      relaxedBudget: false,
+      categoryMissed: false,
     };
   }
 
@@ -665,10 +763,60 @@ async function searchCandidates(
     "search_restaurants",
     finalFilters as Record<string, unknown>,
   );
-  if (!finalResult.ok) return { candidates: [], relaxedCuisine: false };
+  const finalCandidates = finalResult.ok
+    ? rankCandidates(
+        filterByCategory(flattenSearch(finalResult.data), parsed.categoryTokens),
+        parsed,
+        tokens,
+      )
+    : [];
+  if (finalCandidates.length > 0) {
+    return {
+      candidates: finalCandidates,
+      relaxedCuisine: parsed.cuisine !== null,
+      relaxedBudget: false,
+      categoryMissed: false,
+    };
+  }
+
+  // The requested budget excluded every compatible dish in the city. Look at the
+  // cheapest compatible options over budget so the agent can tell the user the
+  // smallest total that actually exists instead of a dead end.
+  if (maxPrice !== undefined) {
+    const overBudgetFilters: SearchFiltersInput = {
+      city,
+      ...(parsed.maxEtaMinutes !== null ? { maxEtaMinutes: parsed.maxEtaMinutes } : {}),
+      openNow: true,
+      limit: 50,
+    };
+    const overBudgetResult = await rt.call(
+      "search_restaurants",
+      overBudgetFilters as Record<string, unknown>,
+    );
+    if (overBudgetResult.ok) {
+      const overBudget = filterByCategory(
+        flattenSearch(overBudgetResult.data),
+        parsed.categoryTokens,
+      );
+      if (overBudget.length > 0) {
+        const cheapest = overBudget.reduce((lowest, candidate) =>
+          candidate.dish.price < lowest.dish.price ? candidate : lowest,
+        );
+        return {
+          candidates: [cheapest],
+          relaxedCuisine: parsed.cuisine !== null,
+          relaxedBudget: true,
+          categoryMissed: false,
+        };
+      }
+    }
+  }
+
   return {
-    candidates: rankCandidates(flattenSearch(finalResult.data), parsed, tokens),
-    relaxedCuisine: parsed.cuisine !== null,
+    candidates: [],
+    relaxedCuisine: false,
+    relaxedBudget: false,
+    categoryMissed: parsed.categoryTokens.length > 0,
   };
 }
 
@@ -702,6 +850,30 @@ async function findBlockedMatches(
   return blocked;
 }
 
+export async function hasBlockedMatchForRequest(
+  text: string,
+  profile: UserProfile,
+): Promise<boolean> {
+  const parsed = parseRequest(text, profile, []);
+  const tokens = parsed.originalTokens;
+  if (tokens.length === 0) return false;
+  const [dishes, restaurants] = await Promise.all([
+    getAllDishesWithAllergens(),
+    getAllRestaurants(),
+  ]);
+  const restaurantById = new Map(restaurants.map((restaurant) => [restaurant.id, restaurant]));
+  for (const dish of dishes) {
+    const restaurant = restaurantById.get(dish.restaurantId);
+    if (!restaurant || !restaurant.isOpen) continue;
+    if (restaurant.city.toLowerCase() !== profile.city.toLowerCase()) continue;
+    const name = dish.name.toLowerCase();
+    if (!tokens.some((token) => name.includes(token))) continue;
+    const check = checkDishForProfile(dish, profile);
+    if (!check.allowed) return true;
+  }
+  return false;
+}
+
 async function addAndPreview(
   rt: TurnRuntime,
   dishId: string,
@@ -730,6 +902,60 @@ async function addAndPreview(
   return { reply: parts.join("\n\n"), stage: options.stage };
 }
 
+type AlternativeOffer = {
+  dishId: string;
+  name: string;
+  restaurantName: string;
+  price: number;
+};
+
+const OFFER_MARKER_RE = /\(offer: (D\d{4})\)/;
+
+function buildOfferReply(
+  reason: string,
+  offer: AlternativeOffer,
+): string {
+  return `${reason} I can offer ${offer.name} from ${offer.restaurantName} at ${money(offer.price)} instead (offer: ${offer.dishId}). Want me to add it?`;
+}
+
+function parseOfferDishId(previousAssistant: string): string | null {
+  const match = OFFER_MARKER_RE.exec(previousAssistant);
+  return match ? match[1] : null;
+}
+
+async function findAlternativeDish(
+  profile: UserProfile,
+  options: { maxPrice?: number } = {},
+): Promise<AlternativeOffer | null> {
+  const [dishes, restaurants] = await Promise.all([
+    getAllDishesWithAllergens(),
+    getAllRestaurants(),
+  ]);
+  const restaurantById = new Map(restaurants.map((restaurant) => [restaurant.id, restaurant]));
+  let best: (AlternativeOffer & { rating: number }) | null = null;
+  for (const dish of dishes) {
+    const restaurant = restaurantById.get(dish.restaurantId);
+    if (!restaurant || !restaurant.isOpen) continue;
+    if (restaurant.city.toLowerCase() !== profile.city.toLowerCase()) continue;
+    if (options.maxPrice !== undefined && dish.price > options.maxPrice) continue;
+    if (!checkDishForProfile(dish, profile).allowed) continue;
+    if (
+      !best ||
+      dish.price < best.price ||
+      (dish.price === best.price && dish.rating > best.rating)
+    ) {
+      best = {
+        dishId: dish.id,
+        name: dish.name,
+        restaurantName: restaurant.name,
+        price: dish.price,
+        rating: dish.rating,
+      };
+    }
+  }
+  return best;
+}
+
 async function handleAffirmative(
   rt: TurnRuntime,
   previousAssistant: string,
@@ -749,6 +975,28 @@ async function handleAffirmative(
         reply: `${previewSummary(preview.data)}\n\nShall I place the order?`,
         stage: "preview",
       };
+    }
+    const offeredDishId = parseOfferDishId(previousAssistant);
+    if (offeredDishId) {
+      const [dishes, restaurants] = await Promise.all([
+        getAllDishesWithAllergens(),
+        getAllRestaurants(),
+      ]);
+      const restaurantById = new Map(restaurants.map((restaurant) => [restaurant.id, restaurant]));
+      const dish = dishes.find((dish) => dish.id === offeredDishId);
+      const restaurant = dish ? restaurantById.get(dish.restaurantId) : undefined;
+      if (
+        dish &&
+        restaurant &&
+        restaurant.isOpen &&
+        restaurant.city.toLowerCase() === rt.context.profile.city.toLowerCase() &&
+        checkDishForProfile(dish, rt.context.profile).allowed
+      ) {
+        return addAndPreview(rt, offeredDishId, 1, {
+          prefix: `Adding ${dish.name} from ${restaurant.name} at ${money(dish.price)}.`,
+          stage: "preview",
+        });
+      }
     }
     return {
       reply: "There's no order waiting for confirmation. What would you like to order?",
@@ -1175,7 +1423,7 @@ export async function runRulesTurn(
     });
   }
 
-  const { candidates, relaxedCuisine } = await searchCandidates(
+  const { candidates, relaxedCuisine, relaxedBudget, categoryMissed } = await searchCandidates(
     rt,
     parsed,
     parsed.tokens,
@@ -1186,15 +1434,63 @@ export async function runRulesTurn(
     blockedMatches.length > 0 ||
     (parsed.mentionedAllergens.length > 0 && parsed.allergenTriggerTokens.length > 0);
 
-  if (candidates.length === 0) {
+  if (relaxedBudget && candidates.length > 0) {
+    const offer = await findAlternativeDish(context.profile);
+    if (offer) {
+      return finish({
+        reply: buildOfferReply(
+          `I couldn't find anything in ${context.profile.city} within your ${parsed.maxTotal !== null ? money(parsed.maxTotal) : "budget"} budget that fits your profile.`,
+          offer,
+        ),
+        stage: "clarify",
+      });
+    }
+  }
+
+  if (categoryMissed || candidates.length === 0) {
     if (blockedMatches.length > 0 || parsed.mentionedAllergens.length > 0) {
       const allergenText =
         parsed.mentionedAllergens.length > 0
           ? parsed.mentionedAllergens.join(", ")
           : blockedMatches.find((match) => match.allergen)?.allergen ?? "your profile";
+      const offer = await findAlternativeDish(context.profile, {
+        ...(parsed.maxTotal !== null ? { maxPrice: parsed.maxTotal } : {}),
+      });
+      if (offer) {
+        return finish({
+          reply: buildOfferReply(
+            `I can't order that because it conflicts with ${allergenText}.`,
+            offer,
+          ),
+          stage: "clarify",
+        });
+      }
       return finish({
         reply: `I can't order that because it conflicts with ${allergenText}. Want me to suggest a safe alternative instead?`,
         stage: "refused",
+      });
+    }
+    if (categoryMissed) {
+      const category = parsed.categoryTokens[0] ?? "that";
+      const budgetPart =
+        parsed.maxTotal !== null ? ` within your ${money(parsed.maxTotal)} budget` : "";
+      const offer = await findAlternativeDish(context.profile, {});
+      if (offer) {
+        const overBudget =
+          parsed.maxTotal !== null && offer.price > parsed.maxTotal;
+        let reason = `I couldn't find any ${category} in ${context.profile.city} that fits your profile${budgetPart}`;
+        if (overBudget) {
+          reason += `; the cheapest compatible option is ${money(offer.price)}, above your budget`;
+        }
+        reason += ".";
+        return finish({
+          reply: buildOfferReply(reason, offer),
+          stage: "clarify",
+        });
+      }
+      return finish({
+        reply: `I couldn't find any ${category} in ${context.profile.city} that fits your profile${budgetPart}. Want to try a different budget or dish?`,
+        stage: "clarify",
       });
     }
     return finish({
